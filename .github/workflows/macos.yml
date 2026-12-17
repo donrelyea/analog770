@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        required: true
+        type: string
 
 jobs:
   universal:
@@ -11,6 +17,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_call'
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_call'
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Cache JUCE sources and ccache
         uses: actions/cache@v4

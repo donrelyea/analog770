@@ -22,3 +22,4 @@ The oscillators use the published polyBLEP band-limiting method. The triangle is
 
 - pluginval, used only in CI, is GPL. It is downloaded at build time and is not linked into Analog770.
 - The macOS workflow uses GitHub Actions, CMake, Ninja, ccache, and ffmpeg.
+- The Windows workflow uses GitHub Actions, CMake, and MSVC.
