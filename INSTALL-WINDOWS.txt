@@ -1,0 +1,13 @@
+Analog770 for Windows (64-bit)
+
+Copy the Analog770.vst3 folder (it is a folder, not a single file) to:
+
+    C:\Program Files\Common Files\VST3\
+
+You need permission to write to that folder. Then rescan plug-ins in your
+DAW, or quit and relaunch it so it scans again.
+
+Analog770.exe is the standalone app. Run it from this folder. It does not
+need to be installed.
+
+Not affiliated with, endorsed by, or sponsored by Korg Inc. Korg is a trademark of its respective owner.

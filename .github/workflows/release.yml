@@ -1,0 +1,91 @@
+name: Release
+
+# The macOS job is macos.yml, including scripts/sign-and-notarize.sh and the
+# same signing secrets. Secret values are never printed.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to build and publish (for example v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+    secrets: inherit
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Analog770-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import os, re
+          from pathlib import Path
+          tag = os.environ["RELEASE_TAG"].strip()
+          for prefix in ("refs/tags/", "tags/"):
+              if tag.startswith(prefix):
+                  tag = tag[len(prefix):]
+                  break
+          if not re.fullmatch(r"v[0-9A-Za-z._+-]+", tag):
+              raise SystemExit(f"Refusing to publish {tag!r}. Use a tag like v1.0.0.")
+          notes = Path(".github/release-notes-template.md").read_text()
+          if "__TAG__" not in notes:
+              raise SystemExit("Release notes template is missing __TAG__.")
+          Path("release-notes.md").write_text(notes.replace("__TAG__", tag))
+          Path("release-tag.txt").write_text(tag)
+          PY
+          TAG="$(cat release-tag.txt)"
+          test -s dist/Analog770-macOS-universal.zip
+          test -s dist/Analog770-Windows-x64.zip
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/Analog770-macOS-universal.zip \
+              dist/Analog770-Windows-x64.zip \
+              --clobber
+            gh release edit "$TAG" \
+              --title "Analog770 $TAG" \
+              --notes-file release-notes.md \
+              --latest
+          else
+            gh release create "$TAG" \
+              dist/Analog770-macOS-universal.zip \
+              dist/Analog770-Windows-x64.zip \
+              --title "Analog770 $TAG" \
+              --notes-file release-notes.md \
+              --latest \
+              --verify-tag
+          fi
+          echo "Published Analog770 $TAG"

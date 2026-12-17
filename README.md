@@ -8,6 +8,23 @@ It is a universal macOS plugin (VST3, Audio Unit, and a standalone app): two osc
 
 The program is free software under the GNU Affero General Public License v3. The full text is in [LICENSE](LICENSE). JUCE is used under that same AGPLv3 option. Notes on that, and on the synthesized factory sounds, are in [LICENSES.md](LICENSES.md). A hardware summary is in [docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md). Nothing in the plugin is a sample.
 
+## Downloads / Testing
+
+Public macOS universal and Windows x64 builds are on the
+[latest release](https://github.com/donrelyea/analog770/releases/latest).
+The zip files can be downloaded without a GitHub account.
+
+`Analog770-macOS-universal.zip` has the VST3, the Audio Unit, and the
+standalone app. Install steps are in [Install in Reason](#install-in-reason).
+
+`Analog770-Windows-x64.zip` has `Analog770.vst3`, the standalone
+`Analog770.exe` when it was built, this file, the licenses, and
+`INSTALL-WINDOWS.txt`. Copy the `Analog770.vst3` folder to
+`C:\Program Files\Common Files\VST3\` and rescan the DAW.
+
+A `v*` tag publishes both zips. Each push still uploads the same zips as
+workflow artifacts, which need a GitHub login.
+
 ![AN-77 panel, Manual Organ](docs/screenshots/panel-organ.png)
 
 ![Forgetting How](docs/screenshots/panel-forgetting-how.png)
@@ -169,11 +186,19 @@ cmake -S . -B build -G Ninja \
 cmake --build build --parallel
 ```
 
+Windows x64 (Visual Studio / MSVC). `-A x64` selects the 64-bit generator:
+
+```bash
+cmake -S . -B build -A x64 -DJUCE_TARGET_ARCHITECTURE=x86_64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
 Products land under `build/Analog770_artefacts/Release/`:
 
 - `VST3/Analog770.vst3`
-- `AU/Analog770.component`
-- `Standalone/Analog770.app`
+- `AU/Analog770.component` (macOS)
+- `Standalone/Analog770.app` on macOS, `Standalone/Analog770.exe` on Windows
 
 ## Tests
 
@@ -194,8 +219,20 @@ the universal VST3, AU, and standalone app, runs the unit tests, renders the
 audition demos, runs [pluginval](https://github.com/Tracktion/pluginval) 1.0.4
 at strictness 5 (GUI fuzzing skipped), and uploads `Analog770-macOS-universal.zip`.
 
-Download it from the workflow run's **Artifacts** section. The zip contains
-the plugin bundles, `demos/`, and this README.
+`.github/workflows/windows.yml` runs on the same triggers. It builds the
+64-bit Windows VST3 and standalone with CMake and MSVC, runs the unit tests,
+runs pluginval 1.0.4 at strictness 5 (GUI tests skipped, in-process), and
+uploads `Analog770-Windows-x64.zip`.
+
+`.github/workflows/release.yml` builds both zips when a `v*` tag is pushed,
+or when the workflow is dispatched with a tag. The macOS zip is signed and
+notarized when the signing secrets below are set, using the same step as the
+macOS workflow. Both zips are attached to a public GitHub Release for that
+tag. The Downloads / Testing section above links to the latest release.
+
+Per-commit zips are also on the workflow run's **Artifacts** section. Those
+need a GitHub login. The macOS artifact contains the plugin bundles,
+`demos/`, and this README.
 
 JUCE sources are cached between runs. The compile itself uses ccache when it
 is installed. The job is capped at 45 minutes and builds with three parallel
