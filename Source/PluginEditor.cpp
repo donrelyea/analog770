@@ -1,6 +1,10 @@
 #include "PluginEditor.h"
+#include "WindowPlacement.h"
+#include "WindowPlacementNative.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <vector>
 
 namespace an77
 {
@@ -328,7 +332,177 @@ Editor::Editor (Processor& p)
 
 Editor::~Editor()
 {
+    ++screenFitGeneration;
     setLookAndFeel (nullptr);
+}
+
+void Editor::parentHierarchyChanged()
+{
+    juce::AudioProcessorEditor::parentHierarchyChanged();
+    if (isShowing())
+        scheduleScreenFit();
+}
+
+void Editor::visibilityChanged()
+{
+    if (isShowing())
+        scheduleScreenFit();
+}
+
+void Editor::scheduleScreenFit()
+{
+    const int generation = ++screenFitGeneration;
+    screenFitDone = false;
+    screenFitStableHits = 0;
+    haveFitFrame = false;
+    juce::Component::SafePointer<Editor> safe (this);
+
+    // The host owns the floating wrapper and restores its saved screen
+    // position around attachment, often just after the editor becomes
+    // visible. These callbacks are one-shot and weak: they no-op if the
+    // editor is already gone, and they stop once the window has settled
+    // on-screen. They do not track later drags or resizes.
+    static constexpr int delaysMs[] = { 40, 180, 420, 760 };
+    for (int attempt = 0; attempt < 4; ++attempt)
+    {
+        const int delay = delaysMs[attempt];
+        juce::Timer::callAfterDelay (delay, [safe, generation, attempt]
+        {
+            if (safe != nullptr)
+                safe->applyScreenFit (attempt, generation);
+        });
+    }
+}
+
+namespace
+{
+an77::PxRect toPx (juce::Rectangle<int> r)
+{
+    return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+}
+
+bool samePlace (an77::PxRect a, an77::PxRect b)
+{
+    return std::abs (a.x - b.x) <= 2 && std::abs (a.y - b.y) <= 2
+        && std::abs (a.w - b.w) <= 2 && std::abs (a.h - b.h) <= 2;
+}
+} // namespace
+
+void Editor::applyFittedContentSize (int w, int h)
+{
+    if (w < 1 || h < 1)
+        return;
+
+    if (auto* c = getConstrainer())
+    {
+        const int minW = c->getMinimumWidth();
+        const int minH = c->getMinimumHeight();
+        if ((minW > 0 && w < minW) || (minH > 0 && h < minH))
+            c->setMinimumSize (minW > 0 ? juce::jmin (w, minW) : w,
+                               minH > 0 ? juce::jmin (h, minH) : h);
+    }
+
+    if (getWidth() != w || getHeight() != h)
+        setSize (w, h);
+}
+
+void Editor::applyScreenFit (int attempt, int generation)
+{
+    if (generation != screenFitGeneration || screenFitDone || ! isShowing())
+        return;
+    if (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
+        return;
+
+    const MeasuredWindow measured = measureTopLevelWindow (*this);
+    if (! measured.valid || measured.handsOff)
+        return;
+
+    const bool settled = haveFitFrame && samePlace (toPx (measured.frame), toPx (lastFitFrame));
+    lastFitFrame = measured.frame;
+    haveFitFrame = true;
+    constexpr int lastAttempt = 3;
+    if (! settled && attempt < lastAttempt)
+        return;
+
+    auto& displays = juce::Desktop::getInstance().getDisplays();
+    std::vector<WorkArea> areas;
+    areas.reserve ((size_t) displays.displays.size());
+    for (const auto& display : displays.displays)
+    {
+        const auto bounds = display.userBounds.toNearestInt();
+        if (! bounds.isEmpty())
+            areas.push_back (WorkArea { toPx (bounds), display.isMain });
+    }
+    if (areas.empty())
+        return;
+
+    WindowFitInput input;
+    input.window = toPx (measured.frame);
+    input.content = toPx (measured.content);
+    input.areas = areas.data();
+    input.areaCount = (int) areas.size();
+    input.contentAspect = designH > 0 ? (double) designW / (double) designH : 2.0;
+    input.minContentW = 960;
+    input.minContentH = showKeys ? 560 : 460;
+    input.maxContentW = 1920;
+    input.maxContentH = showKeys ? 1200 : 980;
+    if (auto* c = getConstrainer())
+    {
+        if (c->getMinimumWidth() > 0)
+            input.minContentW = c->getMinimumWidth();
+        if (c->getMinimumHeight() > 0)
+            input.minContentH = c->getMinimumHeight();
+        if (c->getMaximumWidth() > 0 && c->getMaximumWidth() < 100000)
+            input.maxContentW = c->getMaximumWidth();
+        if (c->getMaximumHeight() > 0 && c->getMaximumHeight() < 100000)
+            input.maxContentH = c->getMaximumHeight();
+    }
+    const int chromeTop = measured.content.getY() - measured.frame.getY();
+    input.titleBarHeight = chromeTop > 0 ? chromeTop : 22;
+    input.allowMove = measured.dedicated;
+    input.allowResize = ! measured.systemSized;
+    if (! measured.dedicated)
+    {
+        // Embedded in the DAW's main window. Shrink the editor if it is
+        // taller than the display, and do not use the DAW's surrounding
+        // chrome as if it belonged to the plugin.
+        input.window = input.content;
+        input.titleBarHeight = 12;
+        input.allowMove = false;
+        input.allowResize = true;
+    }
+
+    WindowFit fit = fitWindowToWorkAreas (input);
+    if (measured.dedicated && measured.systemSized && ! fit.titleReachable)
+    {
+        input.allowResize = true;
+        fit = fitWindowToWorkAreas (input);
+    }
+
+    const bool wantResize = fit.resized
+                         && (std::abs (fit.content.w - input.content.w) > 2
+                             || std::abs (fit.content.h - input.content.h) > 2);
+    const bool wantMove = measured.dedicated
+                       && (std::abs (fit.window.x - input.window.x) > 2
+                           || std::abs (fit.window.y - input.window.y) > 2
+                           || std::abs (fit.window.w - input.window.w) > 2
+                           || std::abs (fit.window.h - input.window.h) > 2);
+
+    if (! wantResize && ! wantMove)
+    {
+        if (++screenFitStableHits >= 2)
+            screenFitDone = true;
+        return;
+    }
+
+    screenFitStableHits = 0;
+    juce::Component::SafePointer<Editor> alive (this);
+    if (wantResize)
+        applyFittedContentSize (fit.content.w, fit.content.h);
+    if (alive == nullptr)
+        return;
+    if (measured.dedicated && (wantMove || wantResize))
+        moveTopLevelWindow (measured, { fit.window.x, fit.window.y, fit.window.w, fit.window.h });
 }
 
 void Editor::timerCallback()
