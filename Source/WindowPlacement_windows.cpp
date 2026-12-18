@@ -6,6 +6,14 @@
  #error "WindowPlacement_windows.cpp is Windows-only"
 #endif
 
+// JUCE's public headers do not include the Win32 window API. Keep this include
+// in the Windows file so the macOS build never sees it, and block the min/max
+// macros before they can reach any later standard-library use.
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
+#include <windows.h>
+
 namespace an77
 {
 namespace
