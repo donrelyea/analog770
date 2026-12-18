@@ -2,6 +2,10 @@
 
 #include <cmath>
 
+// JUCE's public headers do not import AppKit. This file is Objective-C++ and
+// is only compiled on macOS, so the Windows build never sees it.
+#import <Cocoa/Cocoa.h>
+
 namespace an77
 {
 namespace
@@ -105,19 +109,19 @@ void moveTopLevelWindow (const MeasuredWindow& measured, juce::Rectangle<int> ta
 
         // Cocoa's origin is the bottom-left. Growing the height or moving the
         // top edge down both move that origin down.
-        NSRect next = NSMakeRect ((CGFloat) (measured.nativeX + dx),
-                                  (CGFloat) (measured.nativeY - dy - dh),
-                                  (CGFloat) (measured.nativeW + dw),
-                                  (CGFloat) (measured.nativeH + dh));
-        if (next.size.width < 1.0 || next.size.height < 1.0)
+        NSRect target = NSMakeRect ((CGFloat) (measured.nativeX + dx),
+                                    (CGFloat) (measured.nativeY - dy - dh),
+                                    (CGFloat) (measured.nativeW + dw),
+                                    (CGFloat) (measured.nativeH + dh));
+        if (target.size.width < 1.0 || target.size.height < 1.0)
             return;
 
         // Position-only moves skip a full frame change so the editor does not
         // relayout twice. animate is off either way: the correction is one jump.
         if (std::abs (dw) < 0.5 && std::abs (dh) < 0.5)
-            [window setFrameOrigin: next.origin];
+            [window setFrameOrigin: target.origin];
         else
-            [window setFrame: next display: YES animate: NO];
+            [window setFrame: target display: YES animate: NO];
     }
 }
 
