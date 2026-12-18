@@ -15,9 +15,14 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
+    void visibilityChanged() override;
 
 private:
     void timerCallback() override;
+    void scheduleScreenFit();
+    void applyScreenFit (int attempt, int generation);
+    void applyFittedContentSize (int w, int h);
 
     Processor& synth;
     std::unique_ptr<juce::LookAndFeel> look;
@@ -31,6 +36,11 @@ private:
     bool linking = false;
     int designW = 1280;
     int designH = 640;
+    int screenFitGeneration = 0;
+    int screenFitStableHits = 0;
+    bool screenFitDone = false;
+    bool haveFitFrame = false;
+    juce::Rectangle<int> lastFitFrame;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Editor)
 };

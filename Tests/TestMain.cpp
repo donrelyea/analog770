@@ -1,5 +1,6 @@
 #include "Synth/Engine.h"
 #include "Synth/Params.h"
+#include "WindowPlacement.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -322,6 +323,145 @@ void testFuzz()
     }
 }
 
+bool containsRect (an77::PxRect outer, an77::PxRect inner)
+{
+    return ! inner.isEmpty()
+        && inner.x >= outer.x && inner.y >= outer.y
+        && inner.right() <= outer.right() && inner.bottom() <= outer.bottom();
+}
+
+an77::WindowFitInput fitInput (an77::PxRect window, an77::PxRect content)
+{
+    an77::WindowFitInput in;
+    in.window = window;
+    in.content = content;
+    in.contentAspect = 2.0;
+    in.minContentW = 960;
+    in.minContentH = 480;
+    in.maxContentW = 1920;
+    in.maxContentH = 980;
+    in.titleBarHeight = 28;
+    return in;
+}
+
+void testWindowPlacement()
+{
+    const an77::WorkArea displays[] = {
+        { { 0, 25, 1920, 1055 }, true },
+        { { 1920, 25, 1600, 900 }, false },
+    };
+    const an77::PxRect primary = displays[0].bounds;
+    const an77::PxRect secondary = displays[1].bounds;
+
+    {
+        an77::WindowFitInput in = fitInput ({ 2100, 80, 1280, 668 }, { 2100, 108, 1280, 640 });
+        in.areas = displays;
+        in.areaCount = 2;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (! fit.moved);
+        CHECK (! fit.resized);
+        CHECK (fit.titleReachable);
+        CHECK (fit.window.x == 2100);
+        CHECK (fit.window.y == 80);
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 6400, 100, 1280, 668 }, { 6400, 128, 1280, 640 });
+        in.areas = displays;
+        in.areaCount = 2;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (fit.moved);
+        CHECK (containsRect (secondary, fit.window));
+        CHECK (fit.window.y >= secondary.y);
+        CHECK (fit.content.w == 1280);
+        CHECK (fit.content.h == 640);
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 1800, 80, 800, 428 }, { 1800, 108, 800, 400 });
+        in.areas = displays;
+        in.areaCount = 1;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (fit.moved);
+        CHECK (containsRect (primary, fit.window));
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 100, -700, 1280, 928 }, { 100, -672, 1280, 900 });
+        in.areas = displays;
+        in.areaCount = 1;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (fit.moved);
+        CHECK (! fit.titleReachable);
+        CHECK (containsRect (primary, fit.window));
+        CHECK (fit.window.y >= primary.y);
+        CHECK (fit.content.h == 900);
+    }
+
+    {
+        const an77::WorkArea small[] = { { { 0, 40, 1100, 700 }, true } };
+        an77::WindowFitInput in = fitInput ({ 40, 80, 1280, 668 }, { 40, 108, 1280, 640 });
+        in.areas = small;
+        in.areaCount = 1;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (fit.resized);
+        CHECK (containsRect (small[0].bounds, fit.window));
+        CHECK (fit.content.w <= 1100);
+        CHECK (fit.content.w >= 960);
+        const double aspect = (double) fit.content.w / (double) fit.content.h;
+        CHECK (aspect > 1.9 && aspect < 2.1);
+    }
+
+    {
+        const an77::WorkArea tiny[] = { { { 0, 30, 800, 500 }, true } };
+        an77::WindowFitInput in = fitInput ({ -20, -20, 1280, 668 }, { -20, 8, 1280, 640 });
+        in.areas = tiny;
+        in.areaCount = 1;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (fit.resized);
+        CHECK (containsRect (tiny[0].bounds, fit.window));
+        CHECK (fit.content.w <= 800);
+        CHECK (fit.content.w < 960);
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 1500, 100, 800, 428 }, { 1500, 128, 800, 400 });
+        in.areas = displays;
+        in.areaCount = 1;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (! fit.moved);
+        CHECK (! fit.resized);
+        CHECK (fit.titleReachable);
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 40, 80, 1800, 928 }, { 40, 108, 1800, 900 });
+        in.areas = displays;
+        in.areaCount = 1;
+        in.allowResize = false;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (! fit.moved);
+        CHECK (! fit.resized);
+        CHECK (fit.titleReachable);
+    }
+
+    {
+        an77::WindowFitInput in = fitInput ({ 40, 60, 2300, 1200 }, { 70, 100, 2200, 1100 });
+        in.areas = displays;
+        in.areaCount = 1;
+        in.allowMove = false;
+        in.minContentW = 100;
+        in.minContentH = 50;
+        const an77::WindowFit fit = an77::fitWindowToWorkAreas (in);
+        CHECK (! fit.moved);
+        CHECK (fit.resized);
+        CHECK (fit.content.x == 70);
+        CHECK (fit.content.y == 100);
+        CHECK (fit.content.w < 2200);
+        CHECK (fit.content.w <= 1920);
+    }
+}
+
 void testPitch()
 {
     auto p = clean();
@@ -347,6 +487,7 @@ int main()
     testSmoothingAndFilter();
     testFuzz();
     testPitch();
+    testWindowPlacement();
     if (fails != 0)
     {
         std::cerr << fails << " checks failed\n";

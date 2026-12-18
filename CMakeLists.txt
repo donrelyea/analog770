@@ -12,7 +12,8 @@ endif()
 
 add_library(analog770_engine STATIC
     Source/Synth/Engine.cpp
-    Source/Synth/Presets.cpp)
+    Source/Synth/Presets.cpp
+    Source/WindowPlacement.cpp)
 target_include_directories(analog770_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_compile_features(analog770_engine PUBLIC cxx_std_17)
 if(MSVC)
@@ -47,6 +48,7 @@ else()
 endif()
 
 if(APPLE)
+    enable_language(OBJCXX)
     set(ANALOG770_FORMATS VST3 AU Standalone)
 else()
     set(ANALOG770_FORMATS VST3 Standalone)
@@ -70,9 +72,19 @@ juce_add_plugin(Analog770
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     NEEDS_WEB_BROWSER FALSE)
 
-target_sources(Analog770 PRIVATE
+set(ANALOG770_UI_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
+
+if(APPLE)
+    list(APPEND ANALOG770_UI_SOURCES Source/WindowPlacement_mac.mm)
+elseif(WIN32)
+    list(APPEND ANALOG770_UI_SOURCES Source/WindowPlacement_windows.cpp)
+else()
+    list(APPEND ANALOG770_UI_SOURCES Source/WindowPlacement_stub.cpp)
+endif()
+
+target_sources(Analog770 PRIVATE ${ANALOG770_UI_SOURCES})
 
 target_compile_definitions(Analog770 PUBLIC
     JUCE_WEB_BROWSER=0
@@ -90,8 +102,7 @@ target_link_libraries(Analog770
 
 add_executable(Analog770Shot
     Source/ShotMain.cpp
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    ${ANALOG770_UI_SOURCES})
 target_compile_definitions(Analog770Shot PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
