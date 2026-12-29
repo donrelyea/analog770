@@ -28,7 +28,8 @@ const char* presetName (int index)
         "Traveler Sweep",
         "Mandolin Repeat",
         "Slow Chorus",
-        "Scale Wind"
+        "Scale Wind",
+        "Forgetting How 2"
     };
     if (index < 0 || index >= presetCount)
         return "";
@@ -247,6 +248,46 @@ Params preset (int index)
             p.sustainTime = 1;
             p.age = 5.f;
             p.level = 8.5f;
+            break;
+
+        case 16: // Forgetting How 2: Don's tweaked panel, original Forgetting How left unchanged
+            p.vco1Pitch = 0.f;
+            p.vco1Octave = 2;
+            p.vco1Wave = 2;
+            p.vco2Fine = 0.24f;
+            p.vco2Coarse = 35.1f;
+            p.vco2Mode = 0;
+            p.mixer = 5.3f;
+            p.level = 8.1f;
+            p.lfoSpeed = 2.9f;
+            p.travelerHP = 3.3f;
+            p.travelerLP = 6.1f;
+            p.bright = 1;
+            p.filterLfo = 0;
+            p.expandLP = 0;
+            p.expandHP = 0;
+            p.attack = 1.0f;
+            p.singing = 9.6f;
+            p.egRange = 1;
+            p.egMode = 1;
+            p.sustainTime = 1;
+            p.trigger = 0;
+            p.portamento = 5.0f;
+            p.portMode = 2;
+            p.bendDir = 1;
+            p.bendDelay = 2.0f;
+            p.bendSpeed = 5.2f;
+            p.vibratoMode = 1;
+            p.vibratoDepth = 9.6f;
+            p.vibratoSpeed = 4.8f;
+            p.volume = 6.9f;
+            p.age = 4.7f;
+            p.velocity = 0.f;
+            p.bendRange = 2.1f;
+            p.keyTrack = 0.f;
+            p.pulseWidth = 0.73f;
+            p.notePriority = 0;
+            p.legato = 1;
             break;
 
         default:

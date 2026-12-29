@@ -13,6 +13,7 @@ endif()
 add_library(analog770_engine STATIC
     Source/Synth/Engine.cpp
     Source/Synth/Presets.cpp
+    Source/Synth/UserPresets.cpp
     Source/WindowPlacement.cpp)
 target_include_directories(analog770_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_compile_features(analog770_engine PUBLIC cxx_std_17)
@@ -115,7 +116,23 @@ target_link_libraries(Analog770Shot PRIVATE
     juce::juce_gui_extra
     juce::juce_recommended_config_flags)
 
+add_executable(Analog770PresetTests
+    Tests/PresetRoundTrip.cpp
+    ${ANALOG770_UI_SOURCES})
+target_compile_definitions(Analog770PresetTests PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_REPORT_APP_USAGE=0)
+target_link_libraries(Analog770PresetTests PRIVATE
+    analog770_engine
+    juce::juce_audio_utils
+    juce::juce_gui_extra
+    juce::juce_recommended_config_flags)
+add_test(NAME preset-roundtrip COMMAND Analog770PresetTests)
+
 if(APPLE)
-    set_target_properties(Analog770 Analog770Shot PROPERTIES
+    set_target_properties(Analog770 Analog770Shot Analog770PresetTests PROPERTIES
         XCODE_ATTRIBUTE_CLANG_LINK_OBJC_RUNTIME YES)
 endif()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Synth/Engine.h"
+#include "Synth/UserPresets.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -42,6 +43,20 @@ public:
     std::atomic<bool> showKeyboard { false };
 
     float lamp() const { return engine.meter(); }
+
+    Params captureParams() const { return readParams(); }
+    void applyParams (const Params& p);
+    juce::String getCurrentPresetName() const { return currentPresetName; }
+    bool currentPresetIsUser() const { return currentIsUser; }
+    juce::StringArray getUserPresetNames() const;
+    juce::File getUserPresetDirectory() const;
+    bool loadFactoryPreset (int index);
+    bool loadUserPresetNamed (const juce::String& name, juce::String& error);
+    bool saveUserPresetNamed (const juce::String& name, juce::String& error);
+    bool deleteUserPresetNamed (const juce::String& name, juce::String& error);
+    bool importUserPresetFile (const juce::File& file, juce::String& error);
+    bool exportCurrentPresetFile (const juce::File& file, juce::String& error);
+    void refreshUserPresets();
 
 private:
     struct Atoms
@@ -93,6 +108,9 @@ private:
     Engine engine;
     Atoms atoms;
     int program = 0;
+    juce::String currentPresetName { presetName (0) };
+    bool currentIsUser = false;
+    juce::StringArray userPresetNames;
     std::atomic<bool> snapRequest { true };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)

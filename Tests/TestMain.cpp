@@ -1,9 +1,12 @@
 #include "Synth/Engine.h"
 #include "Synth/Params.h"
+#include "Synth/UserPresets.h"
 #include "WindowPlacement.h"
 
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -93,7 +96,51 @@ int crossings (const std::vector<float>& b, int a, int z)
 
 void testSilenceAndPresets()
 {
-    CHECK (an77::presetCount >= 12 && an77::presetCount <= 16);
+    CHECK (an77::presetCount >= 12 && an77::presetCount <= 17);
+    CHECK (std::string (an77::presetName (1)) == "Forgetting How");
+    CHECK (std::string (an77::presetName (16)) == "Forgetting How 2");
+    {
+        const an77::Params original = an77::preset (1);
+        CHECK (original.vco1Wave == 2);
+        CHECK (original.vco2Fine == 0.16f);
+        CHECK (original.mixer == 3.4f);
+        CHECK (original.travelerHP == 3.3f);
+        CHECK (original.travelerLP == 6.3f);
+        CHECK (original.bright == 1);
+        CHECK (original.attack == 0.6f);
+        CHECK (original.singing == 7.4f);
+        CHECK (original.portMode == 2);
+        CHECK (original.portamento == 2.4f);
+        CHECK (original.age == 4.6f);
+        CHECK (original.vibratoMode == 2);
+        CHECK (original.vibratoDepth == 2.4f);
+        CHECK (original.vibratoSpeed == 4.2f);
+        CHECK (original.level == 8.2f);
+        CHECK (original.sustainTime == 0);
+    }
+    {
+        const an77::Params fh2 = an77::preset (16);
+        CHECK (fh2.vco1Octave == 2);
+        CHECK (fh2.vco1Wave == 2);
+        CHECK (fh2.vco2Mode == 0);
+        CHECK (fh2.bright == 1);
+        CHECK (fh2.filterLfo == 0);
+        CHECK (fh2.expandLP == 0);
+        CHECK (fh2.expandHP == 0);
+        CHECK (fh2.egRange == 1);
+        CHECK (fh2.egMode == 1);
+        CHECK (fh2.sustainTime == 1);
+        CHECK (fh2.trigger == 0);
+        CHECK (fh2.bendDir == 1);
+        CHECK (fh2.vibratoMode == 1);
+        CHECK (fh2.portMode == 2);
+        CHECK (fh2.notePriority == 0);
+        CHECK (fh2.legato == 1);
+        CHECK (fh2.mixer == 5.3f);
+        CHECK (fh2.vco2Coarse == 35.1f);
+        CHECK (fh2.singing == 9.6f);
+        CHECK (fh2.vibratoDepth == 9.6f);
+    }
     for (int i = 0; i < an77::presetCount; ++i)
     {
         CHECK (std::string (an77::presetName (i)).size() > 0);
@@ -462,6 +509,99 @@ void testWindowPlacement()
     }
 }
 
+an77::Params distinctive()
+{
+    an77::Params p;
+    p.vco1Pitch = -1.25f;
+    p.vco1Octave = 4;
+    p.vco1Wave = 5;
+    p.vco2Fine = 2.5f;
+    p.vco2Coarse = 19.75f;
+    p.vco2Mode = 3;
+    p.mixer = 6.125f;
+    p.level = 3.5f;
+    p.lfoSpeed = 8.25f;
+    p.travelerHP = 1.75f;
+    p.travelerLP = 4.5f;
+    p.bright = 2;
+    p.filterLfo = 1;
+    p.expandLP = 2;
+    p.expandHP = 1;
+    p.attack = 3.125f;
+    p.singing = 5.875f;
+    p.egRange = 2;
+    p.egMode = 0;
+    p.sustainTime = 2;
+    p.trigger = 1;
+    p.portamento = 7.5f;
+    p.portMode = 0;
+    p.bendDir = 2;
+    p.bendDelay = 6.25f;
+    p.bendSpeed = 1.5f;
+    p.vibratoMode = 2;
+    p.vibratoDepth = 8.75f;
+    p.vibratoSpeed = 9.125f;
+    p.volume = 4.25f;
+    p.age = 7.75f;
+    p.velocity = 3.5f;
+    p.bendRange = 7.5f;
+    p.keyTrack = 6.25f;
+    p.pulseWidth = 0.61f;
+    p.notePriority = 1;
+    p.legato = 0;
+    return p;
+}
+
+void testUserPresets()
+{
+    CHECK (an77::sanitizePresetName ("  Night Lead  ") == "Night Lead");
+    CHECK (an77::sanitizePresetName ("bad/name:*").find ('/') == std::string::npos);
+    CHECK (an77::sanitizePresetName ("") .empty());
+    CHECK (an77::sanitizePresetName ("...") .empty());
+    CHECK (an77::isFactoryPresetName ("Forgetting How"));
+    CHECK (an77::isFactoryPresetName ("forgetting how 2"));
+    CHECK (! an77::isFactoryPresetName ("Night Lead"));
+
+    const auto dir = (std::filesystem::temp_directory_path() / "analog770-preset-tests").string();
+    std::error_code ec;
+    std::filesystem::remove_all (dir, ec);
+    std::filesystem::create_directories (dir, ec);
+
+    an77::UserPreset stored;
+    stored.name = "Night Lead";
+    stored.params = distinctive();
+    std::string error;
+    CHECK (an77::saveUserPreset (dir, stored, error));
+
+    an77::UserPreset loaded;
+    CHECK (an77::loadUserPreset (dir, "Night Lead", loaded, error));
+    CHECK (loaded.name == "Night Lead");
+    CHECK (an77::paramsEqual (stored.params, loaded.params));
+
+    const auto names = an77::listUserPresetNames (dir);
+    CHECK (names.size() == 1);
+    CHECK (names.front() == "Night Lead");
+
+    an77::UserPreset factoryWrite;
+    factoryWrite.name = "Forgetting How";
+    factoryWrite.params = distinctive();
+    CHECK (! an77::saveUserPreset (dir, factoryWrite, error));
+
+    const auto corrupt = (std::filesystem::path (dir) / "Broken.an77").string();
+    {
+        std::ofstream out (corrupt);
+        out << "not a preset\n";
+    }
+    an77::UserPreset broken;
+    CHECK (! an77::readPresetFile (corrupt, broken, error));
+    CHECK (an77::listUserPresetNames (dir).size() == 1);
+
+    CHECK (an77::deleteUserPreset (dir, "Night Lead", error));
+    CHECK (an77::listUserPresetNames (dir).empty());
+    CHECK (! an77::deleteUserPreset (dir, "Night Lead", error));
+    std::filesystem::remove_all (dir, ec);
+}
+
 void testPitch()
 {
     auto p = clean();
@@ -488,6 +628,7 @@ int main()
     testFuzz();
     testPitch();
     testWindowPlacement();
+    testUserPresets();
     if (fails != 0)
     {
         std::cerr << fails << " checks failed\n";

@@ -63,6 +63,28 @@ You only need this for an unsigned zip. A stapled Developer ID build does not.
 The standalone app is `Analog770.app`. It has the same panel plus an on-screen
 keyboard (computer keys play it when the keyboard has focus).
 
+## User presets
+
+Factory programs stay read-only. To keep a sound you dialed in:
+
+1. Set the knobs and sliders.
+2. Click **SAVE AS**, type a name, and click **Save**.
+3. Later, open the preset menu and pick that name under **User**. Every control
+   returns to the saved position.
+
+**SAVE** overwrites the current user preset. On a factory program it asks for a
+new name instead. **DEL** removes the current user preset after a confirm.
+**FILE** imports or exports a `.an77` preset file, or opens the preset folder.
+
+User presets live outside any one song, so they are still there in the next
+project:
+
+- macOS: `~/Library/Audio/Presets/Relyea/Analog770`
+- Windows: `Documents\Relyea\Analog770`
+
+A DAW session still stores the current knob positions. It also remembers the
+preset name. Songs saved before this feature still load.
+
 ## Playing it from Reason's sequencer
 
 The instrument is meant to be played from Reason's note lane and automation
@@ -140,6 +162,7 @@ The External wave position is the hardware jack and stays silent here.
 | --- | --- |
 | Manual Organ | The manual's power-on tone: 8' triangle, filters open, sustain |
 | Forgetting How | Nasal, slightly drifted saw lead, short glide, mild Bright, delayed vibrato |
+| Forgetting How 2 | Forgetting How retuned: VCO 2 near the top, stronger vibrato, longer glide, singing held high |
 | Forgetting Hook | 4' PWM hook, a little brighter |
 | Forgetting Bass | 16' saw, low traveler, a little portamento |
 | Buzzy Lead | Strong Bright, delayed vibrato |
@@ -210,11 +233,16 @@ and key-off being ignored, portamento lag, pitch bend moving the pitch by
 about an octave at range 12, the sustain pedal, all-sound-off returning to
 exact silence, traveler smoothing (a full-scale cutoff jump does not arrive
 in one sample), the low-pass actually removing a high sine in External mode,
-and a fuzz pass that stays finite and inside ±1.
+a fuzz pass that stays finite and inside ±1, and user-preset files that
+round-trip every parameter, reject factory names, and skip corrupt files.
+
+`Analog770PresetTests` saves a full panel through the plugin processor, loads
+it back, checks that every parameter matches, and confirms that an older
+session blob without a preset name still restores the stored controls.
 
 ## CI
 
-`.github/workflows/macos.yml` runs on every push and pull request. It builds
+`.github/workflows/macos.yml` runs on pull requests and on pushes to `main`. It builds
 the universal VST3, AU, and standalone app, runs the unit tests, renders the
 audition demos, runs [pluginval](https://github.com/Tracktion/pluginval) 1.0.4
 at strictness 5 (GUI fuzzing skipped), and uploads `Analog770-macOS-universal.zip`.
