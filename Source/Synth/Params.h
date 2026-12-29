@@ -149,7 +149,7 @@ inline const char* onOffName (int i)
     return i != 0 ? "On" : "Off";
 }
 
-constexpr int presetCount = 16;
+constexpr int presetCount = 17;
 
 const char* presetName (int index);
 Params preset (int index);

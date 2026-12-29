@@ -108,6 +108,7 @@ Processor::Processor()
       apvts (*this, nullptr, "AN77", createLayout())
 {
     cacheAtoms();
+    refreshUserPresets();
 }
 
 Processor::~Processor() = default;
@@ -304,11 +305,8 @@ juce::AudioProcessorEditor* Processor::createEditor()
     return new Editor (*this);
 }
 
-void Processor::setCurrentProgram (int index)
+void Processor::applyParams (const Params& p)
 {
-    index = juce::jlimit (0, presetCount - 1, index);
-    program = index;
-    const Params p = preset (index);
     auto set = [this] (const char* id, float value)
     {
         if (auto* param = apvts.getParameter (id))
@@ -354,15 +352,140 @@ void Processor::setCurrentProgram (int index)
     snapRequest.store (true);
 }
 
+void Processor::setCurrentProgram (int index)
+{
+    loadFactoryPreset (index);
+}
+
+bool Processor::loadFactoryPreset (int index)
+{
+    index = juce::jlimit (0, presetCount - 1, index);
+    program = index;
+    currentIsUser = false;
+    currentPresetName = presetName (index);
+    applyParams (preset (index));
+    return true;
+}
+
 const juce::String Processor::getProgramName (int index)
 {
     return presetName (index);
+}
+
+juce::File Processor::getUserPresetDirectory() const
+{
+    return juce::File (userPresetDirectory());
+}
+
+void Processor::refreshUserPresets()
+{
+    userPresetNames.clear();
+    for (const auto& name : listUserPresetNames (userPresetDirectory()))
+        userPresetNames.add (name);
+}
+
+juce::StringArray Processor::getUserPresetNames() const
+{
+    return userPresetNames;
+}
+
+bool Processor::loadUserPresetNamed (const juce::String& name, juce::String& error)
+{
+    UserPreset loaded;
+    std::string err;
+    if (! loadUserPreset (userPresetDirectory(), name.toStdString(), loaded, err))
+    {
+        error = err;
+        return false;
+    }
+    currentIsUser = true;
+    currentPresetName = loaded.name;
+    applyParams (loaded.params);
+    return true;
+}
+
+bool Processor::saveUserPresetNamed (const juce::String& name, juce::String& error)
+{
+    UserPreset stored;
+    stored.name = name.toStdString();
+    stored.params = readParams();
+    std::string err;
+    if (! saveUserPreset (userPresetDirectory(), stored, err))
+    {
+        error = err;
+        return false;
+    }
+    currentIsUser = true;
+    currentPresetName = sanitizePresetName (stored.name);
+    refreshUserPresets();
+    return true;
+}
+
+bool Processor::deleteUserPresetNamed (const juce::String& name, juce::String& error)
+{
+    std::string err;
+    if (! deleteUserPreset (userPresetDirectory(), name.toStdString(), err))
+    {
+        error = err;
+        return false;
+    }
+    if (currentIsUser && currentPresetName == name)
+        currentIsUser = false;
+    refreshUserPresets();
+    return true;
+}
+
+bool Processor::importUserPresetFile (const juce::File& file, juce::String& error)
+{
+    UserPreset loaded;
+    std::string err;
+    if (! readPresetFile (file.getFullPathName().toStdString(), loaded, err))
+    {
+        error = err;
+        return false;
+    }
+    if (isFactoryPresetName (loaded.name))
+    {
+        error = "That name is reserved for a factory program. Rename the file and try again.";
+        return false;
+    }
+    if (! saveUserPreset (userPresetDirectory(), loaded, err))
+    {
+        error = err;
+        return false;
+    }
+    refreshUserPresets();
+    currentIsUser = true;
+    currentPresetName = loaded.name;
+    applyParams (loaded.params);
+    return true;
+}
+
+bool Processor::exportCurrentPresetFile (const juce::File& file, juce::String& error)
+{
+    UserPreset stored;
+    stored.name = currentPresetName.toStdString();
+    if (sanitizePresetName (stored.name).empty())
+        stored.name = "Analog770 Preset";
+    stored.params = readParams();
+    std::string err;
+    juce::File dest = file;
+    if (! dest.hasFileExtension (".an77"))
+        dest = dest.withFileExtension (".an77");
+    if (! writePresetFile (dest.getFullPathName().toStdString(), stored, err))
+    {
+        error = err;
+        return false;
+    }
+    return true;
 }
 
 void Processor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("program", program, nullptr);
+    state.setProperty ("presetName", currentPresetName, nullptr);
+    state.setProperty ("presetUser", currentIsUser ? 1 : 0, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -375,6 +498,15 @@ void Processor::setStateInformation (const void* data, int sizeInBytes)
         if (tree.isValid())
         {
             program = juce::jlimit (0, presetCount - 1, (int) tree.getProperty ("program", 0));
+            const juce::String savedName = tree.getProperty ("presetName").toString();
+            currentIsUser = ((int) tree.getProperty ("presetUser", 0)) != 0;
+            if (savedName.isNotEmpty())
+                currentPresetName = savedName;
+            else
+            {
+                currentIsUser = false;
+                currentPresetName = presetName (program);
+            }
             apvts.replaceState (tree);
             snapRequest.store (true);
         }

@@ -31,6 +31,14 @@ public:
         setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd7c4a2));
         setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff2efe6));
         setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a140c));
+        setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff1a1d20));
+        setColour (juce::AlertWindow::textColourId, juce::Colour (0xfff2efe6));
+        setColour (juce::AlertWindow::outlineColourId, juce::Colour (0xffc8c2b6));
+        setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff101214));
+        setColour (juce::TextEditor::textColourId, juce::Colour (0xfff2efe6));
+        setColour (juce::TextEditor::outlineColourId, juce::Colour (0xffc8c2b6));
+        setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (0xffd7c4a2));
+        setColour (juce::Label::textColourId, juce::Colour (0xfff2efe6));
     }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h,
@@ -295,17 +303,54 @@ Editor::Editor (Processor& p)
         lp->partner = hp;
     }
 
-    for (int i = 0; i < presetCount; ++i)
-        presets.addItem (presetName (i), i + 1);
-    presets.setSelectedId (synth.getCurrentProgram() + 1, juce::dontSendNotification);
-    presets.setTooltip ("Factory programs. Loading one sets every control.");
+    presets.setTooltip ("Factory programs and your saved presets. Loading one sets every control.");
     presets.onChange = [this]
     {
         if (updatingPreset)
             return;
-        synth.setCurrentProgram (presets.getSelectedId() - 1);
+        const int id = presets.getSelectedId();
+        if (id >= 1 && id <= presetCount)
+        {
+            synth.loadFactoryPreset (id - 1);
+            return;
+        }
+        if (id >= 1001)
+        {
+            const auto names = synth.getUserPresetNames();
+            const int index = id - 1001;
+            if (index >= 0 && index < names.size())
+            {
+                juce::String error;
+                if (! synth.loadUserPresetNamed (names[index], error))
+                {
+                    showPresetMessage ("Could not load preset", error);
+                    rebuildPresetMenu();
+                }
+            }
+        }
     };
     addAndMakeVisible (presets);
+
+    savePreset.setTooltip ("Save over the current user preset. Factory programs stay read-only, so this asks for a new name.");
+    savePreset.onClick = [this] { saveCurrentPreset(); };
+    addAndMakeVisible (savePreset);
+
+    saveAsPreset.setTooltip ("Save the current knob settings as a named user preset.");
+    saveAsPreset.onClick = [this]
+    {
+        promptSavePresetAs (synth.currentPresetIsUser() ? synth.getCurrentPresetName() : juce::String());
+    };
+    addAndMakeVisible (saveAsPreset);
+
+    deletePreset.setTooltip ("Delete the current user preset. Factory programs cannot be deleted.");
+    deletePreset.onClick = [this] { deleteCurrentPreset(); };
+    addAndMakeVisible (deletePreset);
+
+    filePreset.setTooltip ("Import or export a preset file, or open the user preset folder.");
+    filePreset.onClick = [this] { showPresetFileMenu(); };
+    addAndMakeVisible (filePreset);
+
+    rebuildPresetMenu();
 
     gang.setClickingTogglesState (true);
     gang.setTooltip ("Hold both travelers. Dragging either slider moves the other by the same amount. Alt-drag does it for one gesture.");
@@ -505,15 +550,226 @@ void Editor::applyScreenFit (int attempt, int generation)
         moveTopLevelWindow (measured, { fit.window.x, fit.window.y, fit.window.w, fit.window.h });
 }
 
+void Editor::rebuildPresetMenu()
+{
+    synth.refreshUserPresets();
+    updatingPreset = true;
+    presets.clear (juce::dontSendNotification);
+    presets.addSectionHeading ("Factory");
+    for (int i = 0; i < presetCount; ++i)
+        presets.addItem (presetName (i), i + 1);
+    presets.addSeparator();
+    presets.addSectionHeading ("User");
+    const auto names = synth.getUserPresetNames();
+    for (int i = 0; i < names.size(); ++i)
+        presets.addItem (names[i], 1001 + i);
+    syncPresetMenu();
+    updatingPreset = false;
+}
+
+void Editor::syncPresetMenu()
+{
+    int id = 0;
+    if (synth.currentPresetIsUser())
+    {
+        const auto names = synth.getUserPresetNames();
+        const int index = names.indexOf (synth.getCurrentPresetName());
+        if (index >= 0)
+            id = 1001 + index;
+    }
+    else
+    {
+        id = synth.getCurrentProgram() + 1;
+    }
+
+    if (id > 0)
+    {
+        if (presets.getSelectedId() != id)
+            presets.setSelectedId (id, juce::dontSendNotification);
+    }
+    else
+    {
+        presets.setText (synth.getCurrentPresetName(), juce::dontSendNotification);
+    }
+
+    deletePreset.setEnabled (synth.currentPresetIsUser());
+}
+
+void Editor::showPresetMessage (const juce::String& title, const juce::String& message)
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::AlertWindow::WarningIcon, title, message, "OK", this);
+}
+
+void Editor::saveCurrentPreset()
+{
+    if (synth.currentPresetIsUser() && synth.getCurrentPresetName().isNotEmpty())
+    {
+        juce::String error;
+        if (! synth.saveUserPresetNamed (synth.getCurrentPresetName(), error))
+            showPresetMessage ("Could not save preset", error);
+        else
+            rebuildPresetMenu();
+        return;
+    }
+    promptSavePresetAs ({});
+}
+
+void Editor::promptSavePresetAs (const juce::String& suggested)
+{
+    auto* window = new juce::AlertWindow ("Save Preset",
+                                          "Name this sound. It is stored with your other Analog770 presets.",
+                                          juce::AlertWindow::NoIcon);
+    window->setLookAndFeel (look.get());
+    window->addTextEditor ("name", suggested, "Preset name");
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window] (int result)
+    {
+        const juce::String typed = window->getTextEditorContents ("name");
+        window->setLookAndFeel (nullptr);
+        if (result != 1)
+            return;
+
+        const juce::String clean = sanitizePresetName (typed.toStdString());
+        if (clean.isEmpty())
+        {
+            showPresetMessage ("Could not save preset", "Give the preset a name using letters or numbers.");
+            return;
+        }
+        if (isFactoryPresetName (clean.toStdString()))
+        {
+            showPresetMessage ("Could not save preset", "Factory programs cannot be overwritten. Choose another name.");
+            return;
+        }
+
+        auto finishSave = [this, clean]
+        {
+            juce::String error;
+            if (! synth.saveUserPresetNamed (clean, error))
+                showPresetMessage ("Could not save preset", error);
+            else
+                rebuildPresetMenu();
+        };
+
+        const auto existing = synth.getUserPresetNames();
+        bool duplicate = false;
+        for (const auto& name : existing)
+            if (name.equalsIgnoreCase (clean))
+                duplicate = true;
+
+        if (duplicate && ! (synth.currentPresetIsUser() && synth.getCurrentPresetName().equalsIgnoreCase (clean)))
+        {
+            dialog = juce::AlertWindow::showScopedAsync (
+                juce::MessageBoxOptions()
+                    .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                    .withTitle ("Replace preset?")
+                    .withMessage ("A user preset named \"" + clean + "\" already exists. Replace it?")
+                    .withButton ("Replace", 1)
+                    .withButton ("Cancel", 0)
+                    .withAssociatedComponent (this),
+                [finishSave] (int ok)
+                {
+                    if (ok == 1)
+                        finishSave();
+                });
+            return;
+        }
+        finishSave();
+    }), true);
+}
+
+void Editor::deleteCurrentPreset()
+{
+    if (! synth.currentPresetIsUser())
+    {
+        showPresetMessage ("Factory program", "Factory programs stay read-only and cannot be deleted.");
+        return;
+    }
+
+    const juce::String name = synth.getCurrentPresetName();
+    dialog = juce::AlertWindow::showScopedAsync (
+        juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::WarningIcon)
+            .withTitle ("Delete preset?")
+            .withMessage ("Delete the user preset \"" + name + "\"?")
+            .withButton ("Delete", 1)
+            .withButton ("Cancel", 0)
+            .withAssociatedComponent (this),
+        [this, name] (int ok)
+        {
+            if (ok != 1)
+                return;
+            juce::String error;
+            if (! synth.deleteUserPresetNamed (name, error))
+                showPresetMessage ("Could not delete preset", error);
+            rebuildPresetMenu();
+        });
+}
+
+void Editor::showPresetFileMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, "Import Preset...");
+    menu.addItem (2, "Export Preset...");
+    menu.addSeparator();
+    menu.addItem (3, "Show Preset Folder");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&filePreset),
+                        [this] (int result)
+                        {
+                            if (result == 1)
+                                importPresetFile();
+                            else if (result == 2)
+                                exportPresetFile();
+                            else if (result == 3)
+                            {
+                                auto dir = synth.getUserPresetDirectory();
+                                dir.createDirectory();
+                                dir.revealToUser();
+                            }
+                        });
+}
+
+void Editor::importPresetFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Import Analog770 preset",
+                                                   synth.getUserPresetDirectory(),
+                                                   "*.an77");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto file = fc.getResult();
+                              if (file == juce::File())
+                                  return;
+                              juce::String error;
+                              if (! synth.importUserPresetFile (file, error))
+                                  showPresetMessage ("Could not import preset", error);
+                              rebuildPresetMenu();
+                          });
+}
+
+void Editor::exportPresetFile()
+{
+    const juce::String suggested = sanitizePresetName (synth.getCurrentPresetName().toStdString());
+    chooser = std::make_unique<juce::FileChooser> ("Export Analog770 preset",
+                                                   synth.getUserPresetDirectory().getChildFile (
+                                                       (suggested.isNotEmpty() ? suggested : juce::String ("Analog770 Preset")) + ".an77"),
+                                                   "*.an77");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto file = fc.getResult();
+                              if (file == juce::File())
+                                  return;
+                              juce::String error;
+                              if (! synth.exportCurrentPresetFile (file, error))
+                                  showPresetMessage ("Could not export preset", error);
+                          });
+}
+
 void Editor::timerCallback()
 {
-    const int id = synth.getCurrentProgram() + 1;
-    if (presets.getSelectedId() != id)
-    {
-        updatingPreset = true;
-        presets.setSelectedId (id, juce::dontSendNotification);
-        updatingPreset = false;
-    }
+    syncPresetMenu();
     repaint();
 }
 
@@ -618,8 +874,16 @@ void Editor::resized()
         k->setBounds (juce::roundToInt (k->dx * s), juce::roundToInt (k->dy * s),
                       juce::roundToInt (k->dw * s), juce::roundToInt (k->dh * s));
 
-    presets.setBounds (juce::roundToInt (900 * s), juce::roundToInt (28 * s),
-                       juce::roundToInt (280 * s), juce::roundToInt (26 * s));
+    presets.setBounds (juce::roundToInt (548 * s), juce::roundToInt (28 * s),
+                       juce::roundToInt (248 * s), juce::roundToInt (26 * s));
+    savePreset.setBounds (juce::roundToInt (802 * s), juce::roundToInt (28 * s),
+                          juce::roundToInt (52 * s), juce::roundToInt (26 * s));
+    saveAsPreset.setBounds (juce::roundToInt (858 * s), juce::roundToInt (28 * s),
+                            juce::roundToInt (70 * s), juce::roundToInt (26 * s));
+    deletePreset.setBounds (juce::roundToInt (932 * s), juce::roundToInt (28 * s),
+                            juce::roundToInt (46 * s), juce::roundToInt (26 * s));
+    filePreset.setBounds (juce::roundToInt (982 * s), juce::roundToInt (28 * s),
+                          juce::roundToInt (50 * s), juce::roundToInt (26 * s));
     gang.setBounds (juce::roundToInt (512 * s), juce::roundToInt (294 * s),
                     juce::roundToInt (52 * s), juce::roundToInt (24 * s));
 
